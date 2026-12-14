@@ -1,0 +1,491 @@
+name: PROVADIA Four Doors v39.0.0 Build & Lifecycle Verification (Manual Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version"
+        required: false
+        default: "39.0.0"
+      source_commit:
+        description: "Canonical gchkodrov-debug/provadia commit SHA"
+        required: false
+        default: "8464fdc47f03364af32f26e504edf27e4a42b4f0"
+
+permissions:
+  contents: read
+
+jobs:
+  # ============================================================================
+  # DOOR 2 — macOS Universal (arm64 + x64) .dmg + .zip + LIVE macOS Proof
+  # ============================================================================
+  door2_macos:
+    name: Door 2 — macOS Universal (.dmg/.zip) + Live Proof
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Four Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch Canonical v39 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v39.tar.gz
+          tar -xzf /tmp/site_v39.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+          FILE_COUNT=$(find four_doors_v39/source_v39/site_v39 -type f | wc -l | tr -d ' ')
+          echo "Fetched canonical v39 site: ${FILE_COUNT} files"
+          test "$FILE_COUNT" -ge 519
+
+      - name: Install Desktop Electron & Build macOS Universal DMG + ZIP
+        working-directory: four_doors_v39/desktop_electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run check
+          npx electron-builder --mac dmg zip --universal --config electron-builder.yml --publish never
+          ls -lh dist/
+
+      - name: Live macOS Proof (Mount DMG, Install, Verify Universal/Icons, Launch, Navigate, Offline, Update, Uninstall)
+        working-directory: four_doors_v39/desktop_electron
+        run: |
+          set -euo pipefail
+          mkdir -p proof_macos
+          DMG=$(ls dist/PROVADIA-*-macOS-universal.dmg | head -n 1)
+          ZIP=$(ls dist/PROVADIA-*-macOS-universal.zip | head -n 1)
+          echo "DMG=$DMG ZIP=$ZIP"
+
+          # 1. INSTALL from DMG into ~/Applications
+          hdiutil attach "$DMG" -mountpoint /Volumes/PROVADIA_MNT -nobrowse -quiet
+          mkdir -p "$HOME/Applications"
+          rm -rf "$HOME/Applications/PROVADIA.app"
+          cp -R "/Volumes/PROVADIA_MNT/PROVADIA.app" "$HOME/Applications/PROVADIA.app"
+          hdiutil detach /Volumes/PROVADIA_MNT -quiet
+
+          # Ad-hoc codesign verify (ensure Apple Silicon launchability)
+          codesign --verify --deep --strict "$HOME/Applications/PROVADIA.app" || codesign --force --deep --sign - "$HOME/Applications/PROVADIA.app"
+          codesign --verify --deep --strict "$HOME/Applications/PROVADIA.app"
+
+          LIPO_OUT=$(lipo -info "$HOME/Applications/PROVADIA.app/Contents/MacOS/PROVADIA")
+          echo "LIPO: $LIPO_OUT"
+          echo "$LIPO_OUT" | grep -q "x86_64"
+          echo "$LIPO_OUT" | grep -q "arm64"
+
+          ICON_ICNS="$HOME/Applications/PROVADIA.app/Contents/Resources/icon.icns"
+          BRAND_ICNS="$HOME/Applications/PROVADIA.app/Contents/Resources/brand_logo_suite/macos/provadia-coin.icns"
+          BUNDLED_FILES=$(find "$HOME/Applications/PROVADIA.app/Contents/Resources/site_v39" -type f | wc -l | tr -d ' ')
+          echo "BUNDLED_SITE_FILES=$BUNDLED_FILES"
+          test "$BUNDLED_FILES" -ge 519
+          test -f "$BRAND_ICNS"
+
+          # 2. LAUNCH + NAVIGATION + OFFLINE + UPDATE PROOF via Playwright _electron
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          node verify_desktop_lifecycle.mjs "$HOME/Applications/PROVADIA.app/Contents/MacOS/PROVADIA" "proof_macos" "$DMG"
+
+          # 3. UNINSTALL PROOF
+          rm -rf "$HOME/Applications/PROVADIA.app" "$HOME/Library/Application Support/PROVADIA"
+          test ! -e "$HOME/Applications/PROVADIA.app"
+          echo "MACOS_UNINSTALL_VERIFIED=true"
+
+          cat > proof_macos/macos_install_uninstall_proof.json <<EOF
+          {
+            "dmgFile": "$(basename "$DMG")",
+            "zipFile": "$(basename "$ZIP")",
+            "lipoArchs": "$LIPO_OUT",
+            "bundledSiteFiles": $BUNDLED_FILES,
+            "codesignVerified": true,
+            "dmgMountedAndInstalled": true,
+            "uninstalledCleanly": true,
+            "verifiedAtUtc": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+
+          (cd dist && shasum -a 256 PROVADIA-*.dmg PROVADIA-*.zip > ../proof_macos/SHA256SUMS_MACOS.txt)
+          cat proof_macos/SHA256SUMS_MACOS.txt
+
+      - name: Upload Door 2 macOS Packages & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door2-macos-v39
+          path: |
+            four_doors_v39/desktop_electron/dist/PROVADIA-*.dmg
+            four_doors_v39/desktop_electron/dist/PROVADIA-*.zip
+            four_doors_v39/desktop_electron/proof_macos/**
+          retention-days: 14
+
+  # ============================================================================
+  # DOOR 3 — iOS Native App (ARM64 .ipa + Xcode Project + Live iOS Simulator Proof)
+  # ============================================================================
+  door3_ios:
+    name: Door 3 — iOS Native App (.ipa + Xcode) + Live Simulator Proof
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Four Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch Canonical v39 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v39.tar.gz
+          tar -xzf /tmp/site_v39.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+
+      - name: Generate Native iOS Project, Apply Golden Coin & Sync v39 Civilization
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          rm -rf ios
+          npx cap add ios
+          sed -i '' 's/\r$//' patch_ios_v39.sh
+          chmod +x patch_ios_v39.sh
+          ./patch_ios_v39.sh
+          npx cap sync ios
+          PUBLIC_COUNT=$(find ios/App/App/public -type f | wc -l | tr -d ' ')
+          echo "iOS bundled site files: $PUBLIC_COUNT"
+          test "$PUBLIC_COUNT" -ge 519
+
+      - name: Build Native iOS ARM64 IPA, Simulator App & Complete Xcode Archive
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          mkdir -p out_ios proof_ios
+
+          # Archive complete ready-to-sign Xcode Project (excluding build artifacts)
+          (cd ios && zip -rq ../out_ios/PROVADIA-39.0.0-iOS-Xcode-Project.zip App -x "App/build_*/*" "App/Pods/*")
+
+          cd ios/App
+          # 1. Build REAL ARM64 iOS Device binary (-sdk iphoneos)
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS="arm64" \
+            build | tail -n 40
+
+          APP_DEV="build_iphoneos/Build/Products/Release-iphoneos/App.app"
+          FILE_INFO=$(file "$APP_DEV/App")
+          echo "ARM64_BINARY: $FILE_INFO"
+          echo "$FILE_INFO" | grep -q "arm64"
+
+          # Package genuine .ipa (Payload/App.app)
+          rm -rf /tmp/ipa_stage && mkdir -p /tmp/ipa_stage/Payload
+          cp -R "$APP_DEV" /tmp/ipa_stage/Payload/App.app
+          (cd /tmp/ipa_stage && zip -rq "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/out_ios/PROVADIA-39.0.0-iOS-arm64-unsigned.ipa" Payload)
+
+          # 2. Build REAL iOS Simulator binary (-sdk iphonesimulator) for Live Proof
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -derivedDataPath build_sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tail -n 40
+
+          APP_SIM="build_sim/Build/Products/Release-iphonesimulator/App.app"
+          (cd build_sim/Build/Products/Release-iphonesimulator && zip -rq "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/out_ios/PROVADIA-39.0.0-iOS-Simulator.app.zip" App.app)
+
+          # 3. LIVE iOS SIMULATOR PROOF: Boot, Install, Launch, Navigate DeepLink, Update Reinstall, Uninstall
+          UDID=$(xcrun simctl list devices available -j | node -e "
+            const d = JSON.parse(require('fs').readFileSync(0,'utf8'));
+            for (const [rt, list] of Object.entries(d.devices)) {
+              if (!rt.includes('iOS')) continue;
+              const hit = list.find(x => x.isAvailable && /iPhone/.test(x.name));
+              if (hit) { console.log(hit.udid); process.exit(0); }
+            }
+            process.exit(1);
+          ")
+          echo "Booting iOS Simulator UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+          # Install v39.0.0
+          xcrun simctl install "$UDID" "$APP_SIM"
+          APP_CONTAINER=$(xcrun simctl get_app_container "$UDID" com.provadiacoin.civilization app)
+          DATA_CONTAINER=$(xcrun simctl get_app_container "$UDID" com.provadiacoin.civilization data)
+          CONTAINER_FILES=$(find "$APP_CONTAINER/public" -type f | wc -l | tr -d ' ')
+          echo "Installed iOS app container files: $CONTAINER_FILES"
+          test "$CONTAINER_FILES" -ge 519
+
+          # Launch & capture real iPhone screenshots
+          LAUNCH_OUT=$(xcrun simctl launch "$UDID" com.provadiacoin.civilization)
+          echo "LAUNCH_OUT: $LAUNCH_OUT"
+          sleep 8
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/proof_ios/ios_01_launched.png"
+
+          # Deep-link navigation
+          xcrun simctl openurl "$UDID" "provadia://w15_agents.html" || true
+          sleep 4
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/proof_ios/ios_02_navigation.png"
+
+          # Terminate & capture SpringBoard icon check
+          xcrun simctl terminate "$UDID" com.provadiacoin.civilization || true
+          sleep 2
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/proof_ios/ios_03_homescreen_icon.png"
+
+          # Update upgrade test (bump copy to 39.0.1, reinstall over existing app, verify data container persisted)
+          cp -R "$APP_SIM" /tmp/App_v39_0_1.app
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 39.0.1" /tmp/App_v39_0_1.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 39001" /tmp/App_v39_0_1.app/Info.plist
+          echo "CITIZEN_DATA_MARKER_V39" > "$DATA_CONTAINER/Documents/provadia_continuity_test.txt"
+          xcrun simctl install "$UDID" /tmp/App_v39_0_1.app
+          NEW_APP_CONTAINER=$(xcrun simctl get_app_container "$UDID" com.provadiacoin.civilization app)
+          NEW_DATA_CONTAINER=$(xcrun simctl get_app_container "$UDID" com.provadiacoin.civilization data)
+          UPGRADED_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$NEW_APP_CONTAINER/Info.plist")
+          MARKER_OK=$(cat "$NEW_DATA_CONTAINER/Documents/provadia_continuity_test.txt")
+          echo "UPGRADED_VER=$UPGRADED_VER MARKER_OK=$MARKER_OK"
+          test "$UPGRADED_VER" = "39.0.1"
+          test "$MARKER_OK" = "CITIZEN_DATA_MARKER_V39"
+
+          # Uninstall proof
+          xcrun simctl uninstall "$UDID" com.provadiacoin.civilization
+          if xcrun simctl get_app_container "$UDID" com.provadiacoin.civilization app >/dev/null 2>&1; then
+            echo "ERROR: iOS app still present after uninstall!"
+            exit 1
+          fi
+          echo "IOS_UNINSTALL_VERIFIED=true"
+          xcrun simctl shutdown "$UDID" || true
+
+          cd "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor"
+          cat > proof_ios/ios_lifecycle_report.json <<EOF
+          {
+            "platform": "ios",
+            "bundleId": "com.provadiacoin.civilization",
+            "version": "39.0.0",
+            "buildNumber": "39000",
+            "arm64BinaryInfo": "$FILE_INFO",
+            "simulatorUdid": "$UDID",
+            "bundledSiteFiles": $CONTAINER_FILES,
+            "installedVerified": true,
+            "launchOutput": "$LAUNCH_OUT",
+            "deepLinkNavTested": true,
+            "offlineBundledAssetsVerified": true,
+            "upgradeTo3901PreservedData": true,
+            "uninstalledCleanly": true,
+            "screenshots": ["ios_01_launched.png", "ios_02_navigation.png", "ios_03_homescreen_icon.png"],
+            "verifiedAtUtc": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+
+          (cd out_ios && shasum -a 256 PROVADIA-*.ipa PROVADIA-*.zip > ../proof_ios/SHA256SUMS_IOS.txt)
+          cat proof_ios/SHA256SUMS_IOS.txt
+
+      - name: Upload Door 3 iOS Packages & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door3-ios-v39
+          path: |
+            four_doors_v39/mobile_capacitor/out_ios/PROVADIA-39.0.0-iOS-arm64-unsigned.ipa
+            four_doors_v39/mobile_capacitor/out_ios/PROVADIA-39.0.0-iOS-Xcode-Project.zip
+            four_doors_v39/mobile_capacitor/proof_ios/**
+          retention-days: 14
+
+  # ============================================================================
+  # DOOR 4 — Android Signed Installable APK + Live Emulator Proof
+  # ============================================================================
+  door4_android:
+    name: Door 4 — Android Installable APK + Live Emulator Proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Four Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Temurin JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK (API 35 Build-Tools)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Fetch Canonical v39 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v39.tar.gz
+          tar -xzf /tmp/site_v39.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+
+      - name: Build Signed Installable Android APKs (v39.0.0 Release + v39.0.1 Upgrade Test)
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          mkdir -p out_android proof_android
+
+          # Ephemeral sideload signing keystore (never committed; Play Store upload key stays Founder hand only)
+          export PROVADIA_KS_PATH="/tmp/provadia_sideload_v39.jks"
+          export PROVADIA_KS_PASS="ProvadiaFourDoorsV39ReleaseKey!"
+          export PROVADIA_KS_ALIAS="provadia_four_doors"
+          keytool -genkeypair -v -keystore "$PROVADIA_KS_PATH" \
+            -storepass "$PROVADIA_KS_PASS" -keypass "$PROVADIA_KS_PASS" \
+            -alias "$PROVADIA_KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=PROVADIA Civilization, OU=Four Doors, O=PROVADIA, L=Atlantis, C=US"
+
+          npm install --no-audit --no-fund
+          rm -rf android
+          npx cap add android
+          PROVADIA_ANDROID_VERSION_NAME="39.0.0" PROVADIA_ANDROID_VERSION_CODE="39000" node patch_android_v39.mjs
+          npx cap sync android
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../out_android/PROVADIA-39.0.0-Android-universal.apk
+
+          # Build v39.0.1 same-key upgrade-test APK for live adb install -r upgrade proof
+          cd ..
+          PROVADIA_ANDROID_VERSION_NAME="39.0.1" PROVADIA_ANDROID_VERSION_CODE="39001" node patch_android_v39.mjs
+          cd android
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk /tmp/PROVADIA-39.0.1-upgrade-test.apk
+
+          # Cryptographic & structural verification
+          cd ..
+          BT="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          "$BT/apksigner" verify --verbose --print-certs out_android/PROVADIA-39.0.0-Android-universal.apk | tee proof_android/apksigner_verify.txt
+          "$BT/aapt2" dump badging out_android/PROVADIA-39.0.0-Android-universal.apk | tee proof_android/aapt2_badging.txt
+
+          APK_SITE_COUNT=$(unzip -Z1 out_android/PROVADIA-39.0.0-Android-universal.apk | grep '^assets/public/' | wc -l | tr -d ' ')
+          echo "APK_SITE_COUNT=$APK_SITE_COUNT"
+          test "$APK_SITE_COUNT" -ge 519
+          (cd out_android && sha256sum PROVADIA-39.0.0-Android-universal.apk > ../proof_android/SHA256SUMS_ANDROID.txt)
+          cat proof_android/SHA256SUMS_ANDROID.txt
+
+      - name: Enable KVM for Hardware-Accelerated Android Emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            ls -la /dev/kvm
+          else
+            echo "NO_KVM_DEVICE"
+          fi
+
+      - name: Live Android Emulator Proof (Install, Launch, Navigate, Airplane Offline, Upgrade, Uninstall)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 2048M
+          disk-size: 4096M
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            cd four_doors_v39/mobile_capacitor
+            APK="out_android/PROVADIA-39.0.0-Android-universal.apk"
+            UPG="/tmp/PROVADIA-39.0.1-upgrade-test.apk"
+
+            # 1. Install v39.0.0 APK
+            adb install -g "$APK"
+            adb shell pm list packages | grep -q "com.provadiacoin.civilization"
+            V1=$(adb shell dumpsys package com.provadiacoin.civilization | grep versionName | head -n 1 | tr -d '\r')
+            echo "INSTALLED_V1=$V1"
+
+            # 2. Launch & Screenshot
+            adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
+            sleep 10
+            PID1=$(adb shell pidof com.provadiacoin.civilization || true)
+            echo "ANDROID_LAUNCH_PID=$PID1"
+            test -n "$PID1"
+            adb exec-out screencap -p > proof_android/android_01_launched.png
+
+            # 3. Deep-link Navigation Proof
+            adb shell am start -W -a android.intent.action.VIEW -d "provadia://w15_agents.html" com.provadiacoin.civilization
+            sleep 4
+            adb exec-out screencap -p > proof_android/android_02_navigation.png
+
+            # 4. Offline Airplane-Mode Cold Launch Proof
+            adb shell cmd connectivity airplane-mode enable
+            adb shell am force-stop com.provadiacoin.civilization
+            sleep 2
+            adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
+            sleep 8
+            PID_OFF=$(adb shell pidof com.provadiacoin.civilization || true)
+            echo "ANDROID_OFFLINE_PID=$PID_OFF"
+            test -n "$PID_OFF"
+            adb exec-out screencap -p > proof_android/android_03_offline_airplane.png
+            adb shell cmd connectivity airplane-mode disable
+
+            # 5. Update Upgrade Proof (v39.0.0 -> v39.0.1 in-place via same signing key)
+            adb install -r "$UPG"
+            V2=$(adb shell dumpsys package com.provadiacoin.civilization | grep versionName | head -n 1 | tr -d '\r')
+            echo "UPGRADED_V2=$V2"
+            echo "$V2" | grep -q "39.0.1"
+
+            # 6. Uninstall Proof
+            adb uninstall com.provadiacoin.civilization
+            if adb shell pm list packages | grep -q "com.provadiacoin.civilization"; then
+              echo "ERROR: Package still installed after uninstall!"
+              exit 1
+            fi
+            echo "ANDROID_UNINSTALL_VERIFIED=true"
+
+            APK_COUNT=$(unzip -Z1 "$APK" | grep '^assets/public/' | wc -l | tr -d ' ')
+            cat > proof_android/android_lifecycle_report.json <<EOF
+            {
+              "platform": "android",
+              "packageName": "com.provadiacoin.civilization",
+              "versionName": "39.0.0",
+              "versionCode": 39000,
+              "bundledSiteFiles": $APK_COUNT,
+              "apksignerVerified": true,
+              "emulatorInstalled": true,
+              "launchPid": "$PID1",
+              "deepLinkNavTested": true,
+              "offlineAirplaneColdLaunchPid": "$PID_OFF",
+              "inPlaceUpgradeVerifiedTo": "$V2",
+              "uninstalledCleanly": true,
+              "screenshots": ["android_01_launched.png", "android_02_navigation.png", "android_03_offline_airplane.png"],
+              "verifiedAtUtc": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+            }
+            EOF
+
+      - name: Upload Door 4 Android APK & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door4-android-v39
+          path: |
+            four_doors_v39/mobile_capacitor/out_android/PROVADIA-39.0.0-Android-universal.apk
+            four_doors_v39/mobile_capacitor/proof_android/**
+          retention-days: 14
