@@ -203,10 +203,16 @@ async function main() {
       { route: '/w29_sovereign_shield_world.html', shot: null, label: 'W29 Sovereign Shield' },
     ];
 
-    for (const item of routes) {
-      await page.evaluate((r) => window.PROVADIA_DESKTOP.navigate(r), item.route);
-      await page.waitForLoadState('domcontentloaded', { timeout: 25000 });
+    async function ipcNavigate(route) {
+      await Promise.all([
+        page.waitForEvent('domcontentloaded', { timeout: 30000 }),
+        page.evaluate((r) => window.PROVADIA_DESKTOP.navigate(r), route).catch(() => {}),
+      ]);
       await page.waitForTimeout(1600);
+    }
+
+    for (const item of routes) {
+      await ipcNavigate(item.route);
       const info = await page.evaluate(() => ({
         url: location.href,
         title: document.title,
@@ -264,9 +270,8 @@ async function main() {
     });
 
     // Navigate locally in Offline Mode and query Solnik Offline Mind module directly!
-    await page.evaluate(() => window.PROVADIA_DESKTOP.navigate('/computer/'));
-    await page.waitForLoadState('domcontentloaded', { timeout: 25000 });
-    await page.waitForTimeout(1800);
+    await ipcNavigate('/computer/');
+    await page.waitForTimeout(400);
 
     const solnikOffline = await page.evaluate(async () => {
       try {
