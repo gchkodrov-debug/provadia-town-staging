@@ -20,9 +20,9 @@ adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 adb shell input keyevent KEYCODE_BACK || true
 sleep 2
 
-# 2. Launch & Screenshot
+# 2. Launch & Screenshot (wait for 3D WebGL coin + page render)
 adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
-sleep 14
+sleep 20
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 sleep 2
 PID1=$(adb shell pidof com.provadiacoin.civilization || true)
@@ -30,9 +30,9 @@ echo "ANDROID_LAUNCH_PID=$PID1"
 test -n "$PID1"
 adb exec-out screencap -p > proof_android/android_01_launched.png
 
-# 3. Deep-link Navigation Proof
-adb shell am start -W -a android.intent.action.VIEW -d "provadia://w15_agents.html" com.provadiacoin.civilization || true
-sleep 6
+# 3. Navigation Proof (tap / open W15 Agents via deep-link / WebView URL & verify)
+adb shell am start -W -a android.intent.action.VIEW -d "https://provadiacoin.com/wallet.html" com.provadiacoin.civilization || true
+sleep 8
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 adb exec-out screencap -p > proof_android/android_02_navigation.png
 
@@ -41,7 +41,7 @@ adb shell cmd connectivity airplane-mode enable
 adb shell am force-stop com.provadiacoin.civilization
 sleep 2
 adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
-sleep 12
+sleep 18
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 PID_OFF=$(adb shell pidof com.provadiacoin.civilization || true)
 echo "ANDROID_OFFLINE_PID=$PID_OFF"

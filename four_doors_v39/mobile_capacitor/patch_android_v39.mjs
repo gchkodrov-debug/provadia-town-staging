@@ -75,6 +75,12 @@ let gradle = fs.readFileSync(appGradleFile, 'utf8');
 gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
 gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
 
+if (!gradle.includes('noCompress')) {
+  gradle = gradle.replace(
+    /android\s*\{/,
+    "android {\n    androidResources {\n        noCompress += ['mp4', 'webm', 'mp3', 'wav', 'ogg']\n    }"
+  );
+}
 if (!gradle.includes('PROVADIA_KS_PATH')) {
   const signingBlock = `
     signingConfigs {
