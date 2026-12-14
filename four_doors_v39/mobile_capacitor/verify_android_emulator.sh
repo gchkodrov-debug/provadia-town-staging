@@ -14,9 +14,17 @@ adb shell pm list packages | grep -q "com.provadiacoin.civilization"
 V1=$(adb shell dumpsys package com.provadiacoin.civilization | grep -m1 versionName | tr -d '\r' | xargs)
 echo "INSTALLED_V1=$V1"
 
+# Dismiss any cold-boot Pixel Launcher ANR/system dialog before capturing screenshots
+adb shell settings put secure anr_show_background 0 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+adb shell input keyevent KEYCODE_BACK || true
+sleep 2
+
 # 2. Launch & Screenshot
 adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
-sleep 12
+sleep 14
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+sleep 2
 PID1=$(adb shell pidof com.provadiacoin.civilization || true)
 echo "ANDROID_LAUNCH_PID=$PID1"
 test -n "$PID1"
@@ -24,7 +32,8 @@ adb exec-out screencap -p > proof_android/android_01_launched.png
 
 # 3. Deep-link Navigation Proof
 adb shell am start -W -a android.intent.action.VIEW -d "provadia://w15_agents.html" com.provadiacoin.civilization || true
-sleep 5
+sleep 6
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 adb exec-out screencap -p > proof_android/android_02_navigation.png
 
 # 4. Offline Airplane-Mode Cold Launch Proof
@@ -32,7 +41,8 @@ adb shell cmd connectivity airplane-mode enable
 adb shell am force-stop com.provadiacoin.civilization
 sleep 2
 adb shell am start -W -n com.provadiacoin.civilization/.MainActivity
-sleep 10
+sleep 12
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
 PID_OFF=$(adb shell pidof com.provadiacoin.civilization || true)
 echo "ANDROID_OFFLINE_PID=$PID_OFF"
 test -n "$PID_OFF"

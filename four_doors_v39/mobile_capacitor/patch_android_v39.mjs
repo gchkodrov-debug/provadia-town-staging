@@ -23,11 +23,17 @@ function copyRecursive(src, dst) {
   }
 }
 
-// 1. Overlay golden coin icons, splash, colors, strings, styles, network_security_config, AndroidManifest
+// 1. Overlay golden coin icons, splash, colors, strings, styles, network_security_config, AndroidManifest, MainActivity
 const overlayMain = path.join(mobDir, 'overlays', 'android_main');
 const targetMain = path.join(mobDir, 'android', 'app', 'src', 'main');
 copyRecursive(path.join(overlayMain, 'res'), path.join(targetMain, 'res'));
 fs.copyFileSync(path.join(overlayMain, 'AndroidManifest.xml'), path.join(targetMain, 'AndroidManifest.xml'));
+const mainActSrc = path.join(overlayMain, 'MainActivity.java');
+if (fs.existsSync(mainActSrc)) {
+  const mainActDst = path.join(targetMain, 'java', 'com', 'provadiacoin', 'civilization', 'MainActivity.java');
+  fs.mkdirSync(path.dirname(mainActDst), { recursive: true });
+  fs.copyFileSync(mainActSrc, mainActDst);
+}
 
 // Remove Capacitor default splash/ic_launcher webp/xml files that would collide with our PNGs/colors!
 const resDir = path.join(targetMain, 'res');

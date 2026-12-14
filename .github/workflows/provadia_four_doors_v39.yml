@@ -11,6 +11,10 @@ on:
         description: "Canonical gchkodrov-debug/provadia commit SHA"
         required: false
         default: "8464fdc47f03364af32f26e504edf27e4a42b4f0"
+      target_door:
+        description: "all | macos | ios | android"
+        required: false
+        default: "all"
 
 permissions:
   contents: read
@@ -20,6 +24,7 @@ jobs:
   # DOOR 2 — macOS Universal (arm64 + x64) .dmg + .zip + LIVE macOS Proof
   # ============================================================================
   door2_macos:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'macos' }}
     name: Door 2 — macOS Universal (.dmg/.zip) + Live Proof
     runs-on: macos-latest
     timeout-minutes: 45
@@ -127,6 +132,7 @@ jobs:
   # DOOR 3 — iOS Native App (ARM64 .ipa + Xcode Project + Live iOS Simulator Proof)
   # ============================================================================
   door3_ios:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'ios' }}
     name: Door 3 — iOS Native App (.ipa + Xcode) + Live Simulator Proof
     runs-on: macos-latest
     timeout-minutes: 45
@@ -310,6 +316,7 @@ jobs:
   # DOOR 4 — Android Signed Installable APK + Live Emulator Proof
   # ============================================================================
   door4_android:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'android' }}
     name: Door 4 — Android Installable APK + Live Emulator Proof
     runs-on: ubuntu-latest
     timeout-minutes: 45
