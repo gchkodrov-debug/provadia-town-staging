@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#06111c</color>
+    <color name="colorPrimaryDark">#040a12</color>
+    <color name="colorAccent">#f0c975</color>
+    <color name="ic_launcher_background">#06111c</color>
+    <color name="provadia_obsidian">#06111c</color>
+    <color name="provadia_antique_gold">#f0c975</color>
+    <color name="provadia_sapphire_cyan">#54ecff</color>
+</resources>
