@@ -78,9 +78,9 @@ jobs:
           retention-days: 14
 
   door2_macos:
-    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'macos' }}
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'macos' || inputs.target_door == 'macos_ios' }}
     name: Door 2 — macOS Universal (.dmg/.zip) + Live Proof
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout Five Doors build harness
@@ -144,9 +144,9 @@ jobs:
           retention-days: 14
 
   door3_ios_and_ipad:
-    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'ios' }}
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'ios' || inputs.target_door == 'macos_ios' }}
     name: Door 3A/3B — Dedicated iPad Edition & iPhone Universal (.ipa + Xcode + Simulator)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout Five Doors build harness
