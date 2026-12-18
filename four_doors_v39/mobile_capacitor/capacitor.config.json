@@ -1,0 +1,51 @@
+{
+  "appId": "com.provadiacoin.civilization",
+  "appName": "PROVADIA",
+  "webDir": "../source_v39/site_v39",
+  "backgroundColor": "#06111c",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "hostname": "provadiacoin.com",
+    "allowNavigation": [
+      "provadiacoin.com",
+      "*.provadiacoin.com",
+      "rpc.provadiacoin.com",
+      "api.provadiacoin.com",
+      "gateway.irys.xyz"
+    ]
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1600,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 300,
+      "backgroundColor": "#06111c",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#06111c",
+      "overlaysWebView": false
+    }
+  },
+  "ios": {
+    "scheme": "PROVADIA",
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#06111c"
+  },
+  "android": {
+    "backgroundColor": "#06111c",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
