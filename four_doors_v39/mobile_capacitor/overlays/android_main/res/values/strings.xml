@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PROVADIA</string>
+    <string name="title_activity_main">PROVADIA</string>
+    <string name="package_name">com.provadiacoin.civilization</string>
+    <string name="custom_url_scheme">provadia</string>
+</resources>
