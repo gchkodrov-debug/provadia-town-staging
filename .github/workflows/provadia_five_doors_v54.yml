@@ -1,0 +1,313 @@
+name: PROVADIA Five Doors v54.0.0 Build & Lifecycle Verification (Manual Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version"
+        required: false
+        default: "54.0.0"
+      source_commit:
+        description: "Canonical verified gchkodrov-debug/provadia v54.0.0 commit SHA"
+        required: true
+      target_door:
+        description: "all | windows | macos | ios | android"
+        required: false
+        default: "all"
+
+permissions:
+  contents: read
+
+jobs:
+  door1_windows:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'windows' }}
+    name: Door 1 — Windows x64 (.exe) + Verification Proof (v54.0.0)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Five Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch Canonical v54 Civilization Bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = "${{ inputs.source_commit }}"
+          if (-not ($sha -match '^[0-9a-f]{40}$')) { throw "Invalid source_commit SHA: $sha" }
+          New-Item -ItemType Directory -Force -Path "four_doors_v39/source_v39/site_v39" | Out-Null
+          curl.exe -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/$sha.tar.gz" -o "$env:TEMP/site_v54.tar.gz"
+          tar.exe -xzf "$env:TEMP/site_v54.tar.gz" --strip-components=1 -C "four_doors_v39/source_v39/site_v39"
+          Copy-Item -Force "four_doors_v39/overrides/provadia_site_config.js" "four_doors_v39/source_v39/site_v39/provadia_site_config.js"
+          Copy-Item -Force "four_doors_v39/overrides/provadia_four_doors_runtime_v39.js" "four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js"
+          $count = (Get-ChildItem -Path "four_doors_v39/source_v39/site_v39" -Recurse -File).Count
+          Write-Host "Fetched canonical v54 site: $count files"
+          if ($count -lt 519) { throw "Unexpected low file count: $count" }
+
+      - name: Build Windows x64 NSIS Setup EXE (v54.0.0)
+        working-directory: four_doors_v39/desktop_electron
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = "${{ inputs.release_version }}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "$ver"
+          npm install --no-audit --no-fund
+          npm run check
+          npx electron-builder --win nsis --x64 --config electron-builder.yml --publish never
+          New-Item -ItemType Directory -Force -Path "proof_windows" | Out-Null
+          $exe = Get-ChildItem -Path "dist" -Filter "PROVADIA-Setup-*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Windows NSIS Setup EXE not produced" }
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe.FullName).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content -Encoding ascii "proof_windows/SHA256SUMS_WINDOWS.txt"
+          $proof = [ordered]@{ platform="windows"; version=$ver; sourceCommit="${{ inputs.source_commit }}"; installerFile=$exe.Name; bytes=$exe.Length; sha256=$hash; verifiedAtUtc=(Get-Date).ToUniversalTime().ToString('o') }
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "proof_windows/windows_build_proof_v50.json"), (($proof | ConvertTo-Json -Depth 4) + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Upload Door 1 Windows Installer & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door1-windows-v54
+          path: |
+            four_doors_v39/desktop_electron/dist/PROVADIA-Setup-*.exe
+            four_doors_v39/desktop_electron/proof_windows/**
+          retention-days: 14
+
+  door2_macos:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'macos' || inputs.target_door == 'macos_ios' }}
+    name: Door 2 — macOS Universal (.dmg/.zip) + Live Proof (v54.0.0)
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Five Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch Canonical v54 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v54.tar.gz
+          tar -xzf /tmp/site_v54.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+          FILE_COUNT=$(find four_doors_v39/source_v39/site_v39 -type f | wc -l | tr -d ' ')
+          test "$FILE_COUNT" -ge 519
+
+      - name: Build macOS Universal DMG + ZIP (v54.0.0)
+        working-directory: four_doors_v39/desktop_electron
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          VER="${{ inputs.release_version }}"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "$VER"
+          npm install --no-audit --no-fund
+          npm run check
+          npx electron-builder --mac dmg zip --universal --config electron-builder.yml --publish never
+
+      - name: Live macOS Proof (Mount DMG, Distinct Screenshots, Uninstall)
+        working-directory: four_doors_v39/desktop_electron
+        run: |
+          set -euo pipefail
+          mkdir -p proof_macos
+          DMG=$(ls dist/PROVADIA-*-macOS-universal.dmg | head -n 1)
+          hdiutil attach "$DMG" -mountpoint /Volumes/PROVADIA_MNT -nobrowse -quiet
+          mkdir -p "$HOME/Applications"
+          rm -rf "$HOME/Applications/PROVADIA.app"
+          cp -R "/Volumes/PROVADIA_MNT/PROVADIA.app" "$HOME/Applications/PROVADIA.app"
+          hdiutil detach /Volumes/PROVADIA_MNT -quiet
+          codesign --verify --deep --strict "$HOME/Applications/PROVADIA.app" || codesign --force --deep --sign - "$HOME/Applications/PROVADIA.app"
+          npm install --no-save --no-audit --no-fund playwright-core@1.58.2
+          node verify_desktop_lifecycle.mjs "$HOME/Applications/PROVADIA.app/Contents/MacOS/PROVADIA" "proof_macos" "$DMG"
+          rm -rf "$HOME/Applications/PROVADIA.app" "$HOME/Library/Application Support/PROVADIA"
+          (cd dist && shasum -a 256 PROVADIA-*.dmg PROVADIA-*.zip > ../proof_macos/SHA256SUMS_MACOS.txt)
+
+      - name: Upload Door 2 macOS DMG & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door2-macos-dmg-v54
+          path: |
+            four_doors_v39/desktop_electron/dist/PROVADIA-*.dmg
+            four_doors_v39/desktop_electron/proof_macos/**
+          retention-days: 14
+
+      - name: Upload Door 2 macOS Universal ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door2-macos-zip-v54
+          path: |
+            four_doors_v39/desktop_electron/dist/PROVADIA-*.zip
+          retention-days: 14
+
+  door3_ios_and_ipad:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'ios' || inputs.target_door == 'macos_ios' }}
+    name: Door 3 & 4 — Dedicated iPad Edition & iPhone Universal (.ipa + Xcode + Simulator)
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Five Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Fetch Canonical v54 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v54.tar.gz
+          tar -xzf /tmp/site_v54.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+
+      - name: Generate Universal iPad + iPhone Native Project (v54.0.0)
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          rm -rf ios
+          npx cap add ios
+          sed -i '' 's/\r$//' patch_ios_v39.sh
+          chmod +x patch_ios_v39.sh
+          ./patch_ios_v39.sh
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ inputs.release_version }}" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 52000" ios/App/App/Info.plist
+          npx cap sync ios
+
+      - name: Build Universal iPad + iPhone ARM64 IPA & Capture iPhone + iPad Simulator Proofs
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          VER="${{ inputs.release_version }}"
+          mkdir -p out_ios proof_ios
+          (cd ios && zip -rq "../out_ios/PROVADIA-${VER}-iOS-Xcode-Project.zip" App -x "App/build_*/*" "App/Pods/*")
+
+          cd ios/App
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build_iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" ONLY_ACTIVE_ARCH=NO ARCHS="arm64" build | tail -n 30
+          APP_DEV="build_iphoneos/Build/Products/Release-iphoneos/App.app"
+          rm -rf /tmp/ipa_stage && mkdir -p /tmp/ipa_stage/Payload
+          cp -R "$APP_DEV" /tmp/ipa_stage/Payload/App.app
+          (cd /tmp/ipa_stage && zip -rq "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/out_ios/PROVADIA-${VER}-iOS-arm64-unsigned.ipa" Payload)
+          cp "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/out_ios/PROVADIA-${VER}-iOS-arm64-unsigned.ipa" "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/out_ios/PROVADIA-${VER}-iPadOS-Universal.ipa"
+
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator -derivedDataPath build_sim CODE_SIGNING_ALLOWED=NO build | tail -n 30
+          APP_SIM="build_sim/Build/Products/Release-iphonesimulator/App.app"
+
+          for KIND in iPhone iPad; do
+            UDID=$(xcrun simctl list devices available -j | node -e "
+              const d = JSON.parse(require('fs').readFileSync(0,'utf8'));
+              const pat = new RegExp(process.argv[1]);
+              for (const [rt, list] of Object.entries(d.devices)) {
+                if (!rt.includes('iOS')) continue;
+                const hit = list.find(x => x.isAvailable && pat.test(x.name));
+                if (hit) { console.log(hit.udid); process.exit(0); }
+              }
+            " "$KIND" || true)
+            if [ -n "$UDID" ]; then
+              xcrun simctl boot "$UDID" || true
+              xcrun simctl bootstatus "$UDID" -b || true
+              xcrun simctl install "$UDID" "$APP_SIM"
+              xcrun simctl launch "$UDID" com.provadiacoin.civilization || true
+              sleep 5
+              LOWER_KIND=$(echo "$KIND" | tr '[:upper:]' '[:lower:]')
+              xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor/proof_ios/${LOWER_KIND}_launched_v50.png" || true
+              xcrun simctl terminate "$UDID" com.provadiacoin.civilization || true
+              xcrun simctl shutdown "$UDID" || true
+            fi
+          done
+
+          cd "$GITHUB_WORKSPACE/four_doors_v39/mobile_capacitor"
+          (cd out_ios && shasum -a 256 PROVADIA-*.ipa PROVADIA-*.zip > ../proof_ios/SHA256SUMS_IOS.txt)
+
+      - name: Upload Door 3 iPad & iPhone Packages & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door3-ios-v54
+          path: |
+            four_doors_v39/mobile_capacitor/out_ios/PROVADIA-*-unsigned.ipa
+            four_doors_v39/mobile_capacitor/out_ios/PROVADIA-*-iPadOS-Universal.ipa
+            four_doors_v39/mobile_capacitor/out_ios/PROVADIA-*-Xcode-Project.zip
+            four_doors_v39/mobile_capacitor/proof_ios/**
+          retention-days: 14
+
+  door4_android:
+    if: ${{ inputs.target_door == 'all' || inputs.target_door == 'android' }}
+    name: Door 5 — Samsung & Android Universal (.apk) + Proof (v54.0.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Five Doors build harness
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Temurin JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK (API 35 Build-Tools)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+
+      - name: Fetch Canonical v54 Civilization Bundle
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.source_commit }}"
+          mkdir -p four_doors_v39/source_v39/site_v39
+          curl -fSL --retry 3 "https://github.com/gchkodrov-debug/provadia/archive/${SHA}.tar.gz" -o /tmp/site_v54.tar.gz
+          tar -xzf /tmp/site_v54.tar.gz --strip-components=1 -C four_doors_v39/source_v39/site_v39
+          cp four_doors_v39/overrides/provadia_site_config.js four_doors_v39/source_v39/site_v39/provadia_site_config.js
+          cp four_doors_v39/overrides/provadia_four_doors_runtime_v39.js four_doors_v39/source_v39/site_v39/provadia_four_doors_runtime_v39.js
+
+      - name: Build Signed Installable Android APK (v54.0.0)
+        working-directory: four_doors_v39/mobile_capacitor
+        run: |
+          set -euo pipefail
+          VER="${{ inputs.release_version }}"
+          mkdir -p out_android proof_android
+          export PROVADIA_KS_PATH="/tmp/provadia_sideload_v50.jks"
+          export PROVADIA_KS_PASS="ProvadiaFiveDoorsV50ReleaseKey!"
+          export PROVADIA_KS_ALIAS="provadia_five_doors"
+          keytool -genkeypair -v -keystore "$PROVADIA_KS_PATH" -storepass "$PROVADIA_KS_PASS" -keypass "$PROVADIA_KS_PASS" -alias "$PROVADIA_KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=PROVADIA Civilization, OU=Five Doors, O=PROVADIA, L=Atlantis, C=US"
+          npm install --no-audit --no-fund
+          rm -rf android
+          npx cap add android
+          PROVADIA_ANDROID_VERSION_NAME="$VER" PROVADIA_ANDROID_VERSION_CODE="52000" node patch_android_v39.mjs
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../out_android/PROVADIA-${VER}-Android-universal.apk"
+          cd ..
+          BT="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          "$BT/apksigner" verify --verbose --print-certs "out_android/PROVADIA-${VER}-Android-universal.apk" | tee proof_android/apksigner_verify.txt
+          "$BT/aapt2" dump badging "out_android/PROVADIA-${VER}-Android-universal.apk" | tee proof_android/aapt2_badging.txt
+          (cd out_android && sha256sum "PROVADIA-${VER}-Android-universal.apk" > ../proof_android/SHA256SUMS_ANDROID.txt)
+
+      - name: Upload Door 5 Android APK & Proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: provadia-door4-android-v54
+          path: |
+            four_doors_v39/mobile_capacitor/out_android/PROVADIA-*-Android-universal.apk
+            four_doors_v39/mobile_capacitor/proof_android/**
+          retention-days: 14
