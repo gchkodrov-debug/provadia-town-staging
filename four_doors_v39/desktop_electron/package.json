@@ -1,0 +1,21 @@
+{
+  "name": "provadia-civilization",
+  "productName": "PROVADIA",
+  "version": "39.0.0",
+  "description": "PROVADIA Complete Civilization (v39.0.0) â€” Universal Desktop Application for Windows (NSIS x64) and macOS (Universal arm64+x64 DMG/ZIP). Logo Law: Golden PROVADIA Coin.",
+  "type": "module",
+  "main": "main.mjs",
+  "author": "PROVADIA (Founder George)",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.mjs && node --check preload.cjs",
+    "dist:win": "electron-builder --win nsis --x64 --config electron-builder.yml --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --universal --config electron-builder.yml --publish never"
+  },
+  "devDependencies": {
+    "electron": "41.1.1",
+    "electron-builder": "^26.0.12"
+  }
+}

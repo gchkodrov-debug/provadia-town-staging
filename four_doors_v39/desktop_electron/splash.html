@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PROVADIA — Launching Civilization</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #0e243b 0%, #06111c 72%, #02080f 100%);
+      color: #f4d27a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      user-select: none;
+    }
+    .coin-wrap {
+      width: 220px; height: 220px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 60px rgba(244, 200, 88, 0.35), 0 0 18px rgba(244, 200, 88, 0.25);
+      animation: pulse 2.2s ease-in-out infinite;
+    }
+    .coin-wrap img {
+      width: 212px; height: 212px; border-radius: 50%; object-fit: cover;
+    }
+    h1 {
+      margin-top: 22px; font-size: 26px; letter-spacing: 0.28em; font-weight: 700;
+      color: #f6d884; text-shadow: 0 2px 14px rgba(246, 216, 132, 0.35);
+    }
+    p {
+      margin-top: 8px; font-size: 12px; letter-spacing: 0.16em;
+      color: #9ab3cc; text-transform: uppercase;
+    }
+    .bar {
+      margin-top: 22px; width: 220px; height: 3px; border-radius: 2px;
+      background: rgba(255,255,255,0.12); overflow: hidden;
+    }
+    .bar::after {
+      content: ""; display: block; width: 45%; height: 100%;
+      background: linear-gradient(90deg, transparent, #f4c858, transparent);
+      animation: slide 1.4s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+    @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+  </style>
+</head>
+<body>
+  <div class="coin-wrap">
+    <img src="splash-coin.png" alt="PROVADIA Coin" />
+  </div>
+  <h1>PROVADIA</h1>
+  <p>Complete Civilization · v39.0.0</p>
+  <div class="bar"></div>
+</body>
+</html>
