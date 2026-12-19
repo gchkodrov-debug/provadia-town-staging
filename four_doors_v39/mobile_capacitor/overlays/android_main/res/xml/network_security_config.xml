@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Strict HTTPS-Only Law: Cleartext HTTP traffic is HARD-BLOCKED across all domains -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">provadiacoin.com</domain>
+        <domain includeSubdomains="false">rpc.provadiacoin.com</domain>
+        <domain includeSubdomains="false">api.provadiacoin.com</domain>
+        <domain includeSubdomains="false">gateway.irys.xyz</domain>
+    </domain-config>
+</network-security-config>

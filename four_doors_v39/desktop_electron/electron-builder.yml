@@ -1,0 +1,65 @@
+appId: com.provadiacoin.desktop
+productName: PROVADIA
+copyright: Copyright © 2026 PROVADIA (Founder George)
+asar: true
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - main.mjs
+  - preload.cjs
+  - splash.html
+  - package.json
+
+extraResources:
+  - from: ../source_v39/site_v39
+    to: site_v39
+  - from: ../brand_logo_suite
+    to: brand_logo_suite
+
+win:
+  icon: ../brand_logo_suite/windows/provadia-coin.ico
+  artifactName: PROVADIA-Setup-${version}-${arch}.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PROVADIA
+  uninstallDisplayName: PROVADIA Complete Civilization
+  installerIcon: ../brand_logo_suite/windows/provadia-coin.ico
+  uninstallerIcon: ../brand_logo_suite/windows/provadia-coin.ico
+  installerHeaderIcon: ../brand_logo_suite/windows/provadia-coin.ico
+  deleteAppDataOnUninstall: false
+
+mac:
+  category: public.app-category.entertainment
+  icon: ../brand_logo_suite/macos/provadia-coin.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: PROVADIA-${version}-macOS-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+
+dmg:
+  title: PROVADIA
+  icon: ../brand_logo_suite/macos/provadia-coin.icns
+  backgroundColor: '#06111c'
+  window:
+    width: 640
+    height: 400
